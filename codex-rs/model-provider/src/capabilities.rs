@@ -42,17 +42,30 @@ impl Default for ProviderCapabilities {
     }
 }
 
+/// 一方 Responses 端点（OpenAI 官方或 Azure Responses 同构端点）判定。
+/// 仅一方端点支持 OpenAI 专有的请求扩展（reasoning summary、namespace tools、
+/// encrypted reasoning content 等）；第三方 OpenAI 兼容端点须按最小兼容面请求。
+pub fn is_first_party_responses_provider(info: &ModelProviderInfo) -> bool {
+    info.is_openai() || is_azure_responses_provider(&info.name, info.base_url.as_deref())
+}
+
 impl ProviderCapabilities {
     pub(crate) fn from_config(info: &ModelProviderInfo) -> Self {
+        // 一方端点（OpenAI 官方或 Azure Responses 同构端点）才宣告 OpenAI 专有能力；
+        // 第三方 OpenAI 兼容端点（如火山方舟）不支持 reasoning summary / web_search
+        // / image_generation 等专有能力，误宣告会导致请求被拒
+        // （400 InvalidParameter: unknown tool type: namespace / json: unknown field）。
+        let first_party = is_first_party_responses_provider(info);
         let defaults = Self {
-            remote_compaction: if info.is_openai()
-                || is_azure_responses_provider(&info.name, info.base_url.as_deref())
-            {
+            reasoning_summaries: first_party,
+            image_generation: first_party,
+            web_search: first_party,
+            external_web_access: first_party,
+            remote_compaction: if first_party {
                 RemoteCompactionSupport::V2
             } else {
                 RemoteCompactionSupport::Unsupported
             },
-            ..Self::default()
         };
         let overrides = info.capabilities.unwrap_or_default();
         Self {

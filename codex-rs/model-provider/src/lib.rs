@@ -39,6 +39,7 @@ pub use auth::unauthenticated_auth_provider;
 pub use bearer_auth_provider::BearerAuthProvider;
 pub use bearer_auth_provider::BearerAuthProvider as CoreAuthProvider;
 pub use capabilities::ProviderCapabilities;
+pub use capabilities::is_first_party_responses_provider;
 pub use catalog_factory::ModelCatalogFactory;
 pub use chatgpt_base_url::ChatgptBaseUrl;
 pub use chatgpt_base_url::DEFAULT_CHATGPT_BASE_URL;

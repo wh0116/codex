@@ -157,6 +157,7 @@ use codex_model_provider::ResolvedProviderRequest as CurrentClientSetup;
 use codex_model_provider::ResponsesConnectionKey;
 use codex_model_provider::SharedModelProvider;
 use codex_model_provider::WorkspaceRoutingContext;
+use codex_model_provider::is_first_party_responses_provider;
 #[cfg(test)]
 use codex_model_provider_info::DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS;
 use codex_model_provider_info::ModelProviderInfo;
@@ -783,6 +784,12 @@ impl ModelClient {
             && model_info.supports_reasoning_effort_updates
     }
 
+    /// 当前 provider 是否为一方 Responses 端点（OpenAI 官方或 Azure Responses 同构端点）。
+    /// 第三方 OpenAI 兼容端点不识别 OpenAI 专有请求扩展，须按最小兼容面请求。
+    fn is_first_party(&self) -> bool {
+        is_first_party_responses_provider(self.state.provider.info())
+    }
+
     pub(crate) fn with_restored_history(mut self, restored_history: bool) -> Self {
         self.restored_history = restored_history;
         self
@@ -1365,8 +1372,13 @@ impl ModelClient {
             responses_metadata,
             include_internal,
         )?;
-        request.client_metadata =
-            Some(responses_metadata.client_metadata(&self.state.originator, include_internal));
+        // client_metadata 为 OpenAI 专有请求字段，第三方 OpenAI 兼容端点误发送会被拒
+        // （400 json: unknown field）；仅一方端点携带。
+        if self.is_first_party() {
+            request.client_metadata = Some(
+                responses_metadata.client_metadata(&self.state.originator, include_internal),
+            );
+        }
         Ok(request)
     }
 
@@ -1475,7 +1487,13 @@ impl ModelClient {
         .then_some(StreamOptions {
             reasoning_summary_delivery: codex_api::ReasoningSummaryDelivery::SequentialCutoff,
         });
-        let mut include = vec!["reasoning.encrypted_content".to_string()];
+        // 第三方 OpenAI 兼容端点不支持 OpenAI 专有请求扩展（encrypted reasoning content
+        // include、prompt_cache_key 等），误发送会导致请求被拒（400 json: unknown field）。
+        // 仅一方端点保留。
+        let first_party = self.is_first_party();
+        let mut include = first_party
+            .then(|| vec!["reasoning.encrypted_content".to_string()])
+            .unwrap_or_default();
         if self.state.output_token_replay_enabled && is_openai {
             include.push("output.encrypted_content".to_string());
         }
@@ -1529,10 +1547,18 @@ impl ModelClient {
             stream_options,
             include,
             service_tier,
-            prompt_cache_key: self.prompt_cache_key(responses_metadata),
-            prompt_cache_options: prompt
-                .prompt_cache_ttl
-                .map(|ttl| codex_api::PromptCacheOptions { ttl }),
+            prompt_cache_key: if first_party {
+                self.prompt_cache_key(responses_metadata)
+            } else {
+                None
+            },
+            prompt_cache_options: if first_party {
+                prompt
+                    .prompt_cache_ttl
+                    .map(|ttl| codex_api::PromptCacheOptions { ttl })
+            } else {
+                None
+            },
             text,
             client_metadata: None,
             access_programs: None,
