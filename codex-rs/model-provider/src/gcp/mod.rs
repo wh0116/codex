@@ -83,6 +83,8 @@ impl ModelProvider for GcpModelProvider {
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
             reasoning_summaries: false,
+            // Vertex 非 OpenAI 一方 Responses 端点，不支持 Freeform（custom）工具类型。
+            custom_tools: false,
             image_generation: false,
             web_search: false,
             external_web_access: false,

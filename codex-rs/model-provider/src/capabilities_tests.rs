@@ -37,8 +37,9 @@ fn capability_overrides_preserve_unspecified_provider_defaults() {
 #[test]
 fn third_party_provider_only_claims_minimal_capabilities() {
     // 第三方 OpenAI 兼容端点（如火山方舟）不支持 OpenAI 专有能力（reasoning summary、
-    // hosted web_search、image_generation、remote compaction 等），误宣告会导致模型请求
-    // 被 400 拒绝（unknown tool type: namespace / json: unknown field）。
+    // hosted web_search、image_generation、remote compaction、Freeform（custom）工具等），
+    // 误宣告会导致模型请求被 400 拒绝
+    // （unknown tool type: namespace / custom / json: unknown field）。
     let provider = create_model_provider(
         ModelProviderInfo {
             name: "mock".to_string(),
@@ -52,6 +53,7 @@ fn third_party_provider_only_claims_minimal_capabilities() {
         provider.capabilities(),
         ProviderCapabilities {
             reasoning_summaries: false,
+            custom_tools: false,
             image_generation: false,
             web_search: false,
             external_web_access: false,
