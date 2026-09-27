@@ -916,6 +916,47 @@ fn build_model_visible_specs(
         .map(|(_, namespace)| namespace)
         .collect();
     merge_into_namespaces(specs, &mcp_namespaces)
+        .into_iter()
+        .flat_map(|spec| match spec {
+            // 第三方端点不支持 namespace 工具类型（type: namespace），但 MCP 工具
+            // 天生以 Namespace spec 暴露。此处降级展开为顶层 Function（工具名取
+            // `{namespace}{name}` 扁平全名），避免 MCP 工具在第三方模型侧整体不可见。
+            ToolSpec::Namespace(namespace) if !namespace_tools_enabled(turn_context) => {
+                flatten_namespace_spec(namespace)
+            }
+            spec => vec![spec],
+        })
+        .collect()
+}
+
+/// 一方 Responses 端点（OpenAI 官方或 Azure Responses 同构端点）才支持 namespace
+/// 工具类型；第三方 OpenAI 兼容端点（如火山方舟）会以 400 拒绝
+/// （unknown tool type: namespace），须扁平化展开。
+fn namespace_tools_enabled(turn_context: &TurnContext) -> bool {
+    codex_model_provider::is_first_party_responses_provider(turn_context.provider.info())
+}
+
+/// 将 Namespace spec 降级展开为顶层 Function specs（第三方端点兼容路径）。
+/// Function 工具改用扁平全名 `{namespace}{name}`（如 mcp__server__tool），与
+/// ToolName::Display 及 hook 工具命名约定一致；custom（Freeform）工具是一方
+/// 专有能力，第三方端点直接丢弃。
+fn flatten_namespace_spec(namespace: codex_tools::ResponsesApiNamespace) -> Vec<ToolSpec> {
+    let codex_tools::ResponsesApiNamespace {
+        name: namespace_name,
+        tools,
+        ..
+    } = namespace;
+    tools
+        .into_iter()
+        .filter_map(|tool| match tool {
+            ResponsesApiNamespaceTool::Function(mut function) => {
+                function.name = format!("{namespace_name}{}", function.name);
+                Some(function)
+            }
+            ResponsesApiNamespaceTool::Custom(_) => None,
+        })
+        .map(ToolSpec::Function)
+        .collect()
 }
 
 fn spec_for_model_request(

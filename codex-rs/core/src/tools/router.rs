@@ -333,6 +333,13 @@ impl ToolRouter {
                 {
                     tool_name = alternate;
                 }
+                // 第三方端点降级后，模型以扁平全名（如 mcp__server__tool）直接调用 MCP
+                // 工具；归一化为注册键，使后续查找/分发/hook 均按注册键进行。
+                if let Some(canonical) = self.registry.canonical_tool_key(&tool_name)
+                    && canonical != tool_name
+                {
+                    tool_name = canonical;
+                }
                 let retain_native_call =
                     self.registry
                         .registered_tool(&tool_name)
