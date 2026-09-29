@@ -3245,6 +3245,9 @@ async fn third_party_provider_falls_back_to_direct_tools_in_code_mode() {
     );
     let plan = probe(|turn| {
         set_feature(turn, Feature::CodeMode, /*enabled*/ true);
+        update_config(turn, |config| {
+            config.update_plan_enabled = true;
+        });
         turn.provider = third_party_provider;
     })
     .await;
